@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stolný Tenis - Turnajový Manažér</title>
+    
+    <!-- Dexie.js for IndexedDB -->
+    <script src="https://unpkg.com/dexie@4.0.8/dist/dexie.js"></script>
+    
+    <!-- jsPDF for PDF export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    
+    <!-- SheetJS for XLSX export -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+    <!-- PapaParse pre CSV Import -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+    <!-- Google Fonts: Roboto & Outfit for modern look -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar / Navigation -->
+        <nav class="sidebar">
+            <div class="logo">
+                <i class="fa-solid fa-table-tennis-paddle-ball text-orange" style="font-size: 1.8rem;"></i>
+                <div style="display: flex; flex-direction: column; line-height: 1.1;">
+                    <strong style="font-size: 1.4rem;">Turnaj</strong>
+                    <span style="font-size: 0.8rem; color: var(--orange-primary); text-transform: uppercase; font-weight: bold; letter-spacing: 0.5px;">každý s každým</span>
+                </div>
+            </div>
+            <div style="padding: 0 1.5rem; color: var(--text-muted); font-size: 0.9rem; margin-top: -10px; margin-bottom: 1rem;">
+                Sezóna: <strong id="global-season" class="text-orange">-</strong>
+            </div>
+            <ul class="nav-links">
+                <li><a href="#" id="nav-active" class="active"><i class="fa-solid fa-trophy"></i> Prebiehajúci turnaj</a></li>
+                <li><a href="#" id="nav-new"><i class="fa-solid fa-plus-circle"></i> Nový Turnaj</a></li>
+                <li><a href="#" id="nav-db"><i class="fa-solid fa-users"></i> Databáza Hráčov</a></li>
+                <li><a href="#" id="nav-archive"><i class="fa-solid fa-box-archive"></i> Archív</a></li>
+            </ul>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <!-- View: Database -->
+            <section id="view-db" class="view hidden">
+                <header class="view-header">
+                    <h1>Databáza Hráčov</h1>
+                    <div style="display:flex; gap:10px;">
+                        <button class="btn btn-warning" id="btn-swap-all-names" title="Hromadne prehodiť Meno a Priezvisko u všetkých hráčov" style="margin-right: 15px;">
+                            <i class="fa-solid fa-right-left"></i> Prehodiť všetkým Meno🔄Priezvisko
+                        </button>
+                        <input type="file" id="csv-file-input" accept=".csv" class="hidden">
+                        <button id="btn-import-csv" class="btn btn-secondary"><i class="fa-solid fa-file-csv"></i> Import CSV</button>
+                        <button id="btn-add-player" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Pridať Hráča</button>
+                    </div>
+                </header>
+                <div class="card glass">
+                    <div style="margin-bottom: 1rem;">
+                        <input type="text" id="db-search" placeholder="&#x1F50D; Vyhľadať hráča podľa priezviska, mena alebo klubu... (zobrazených je vždy len 10 výsledkov pre rýchlosť a de-clutter)" style="width:100%; padding: 0.8rem; border-radius: 6px; border: 1px solid var(--orange-primary); background: rgba(0,0,0,0.6); color: white; font-size:1rem;" oninput="renderDBplayers()">
+                    </div>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th># Rebríček</th>
+                                <th>Reg. číslo</th>
+                                <th>Meno</th>
+                                <th>Priezvisko</th>
+                                <th>Klub</th>
+                                <th>Ročník</th>
+                                <th>Akcie</th>
+                            </tr>
+                        </thead>
+                        <tbody id="db-player-list">
+                            <!-- Player rows injected here -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Modal for Add/Edit Player -->
+                <div id="modal-player" class="modal hidden">
+                    <div class="modal-content glass">
+                        <span class="close-modal">&times;</span>
+                        <h2 id="modal-player-title">Pridať nového hráča</h2>
+                        <form id="form-player">
+                            <input type="hidden" id="p-id">
+                            <div class="form-group" style="margin-bottom:0.5rem;">
+                                <label>Meno</label>
+                                <input type="text" id="p-firstname" required>
+                            </div>
+                            <div style="text-align: center; margin-bottom: 0.5rem;" title="Prehodiť Meno a Priezvisko">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="swapNames()" style="border-radius: 50%; padding: 0.4rem 0.6rem;">
+                                    <i class="fa-solid fa-arrow-up-arrow-down"></i>
+                                </button>
+                            </div>
+                            <div class="form-group">
+                                <label>Priezvisko</label>
+                                <input type="text" id="p-lastname" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Registračné číslo</label>
+                                <input type="text" id="p-regnumber">
+                            </div>
+                            <div class="form-group">
+                                <label>Klub</label>
+                                <input type="text" id="p-club">
+                            </div>
+                            <div class="form-group">
+                                <label>Rok narodenia</label>
+                                <input type="number" id="p-year" min="1900" max="2020">
+                            </div>
+                            <div class="form-group">
+                                <label>Rebríček (číslo alebo napr. 15.5)</label>
+                                <input type="number" step="0.1" id="p-rank" required>
+                            </div>
+                            <button type="submit" class="btn btn-success">Uložiť</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Modal pre zmapovanie CSV stlpcov -->
+                <div id="modal-csv" class="modal hidden">
+                    <div class="modal-content glass" style="max-width: 600px;">
+                        <span class="close-modal">&times;</span>
+                        <h2>Nastavenie Importu CSV</h2>
+                        <p class="text-muted" style="margin-bottom:1.5rem; font-size:0.9rem;">
+                            Vyberte, ktoré stĺpce z vášho súboru zodpovedajú údajom v systéme. Môžete si zvoliť úroveň rešpektujúcu celkový systém poradia a tiež sezónu.
+                        </p>
+                        
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1.5rem;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label>Typ Rebríčka (Úroveň)</label>
+                                <select id="csv-rank-level" class="csv-mapping-select">
+                                    <option value="national">Celoslovenský (bez zmeny)</option>
+                                    <option value="regional">Krajský (+1000)</option>
+                                    <option value="district">Okresný (+10000)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label>Cieľová Sezóna</label>
+                                <select id="csv-target-season" class="csv-mapping-select">
+                                    <!-- Generované z JS -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="csv-mapping-container" style="display:grid; gap:1rem;">
+                            <!-- Vyplnene v JS -->
+                        </div>
+                        
+                        <div class="alert alert-info mt-1" style="font-size:0.85rem">
+                            Ak je meno a priezvisko v jednom stĺpci, priraďte ho do kolónky <strong>[Meno a Priezvisko Zlúčené]</strong>.
+                        </div>
+                        
+                        <button type="button" id="btn-confirm-import" class="btn btn-success w-100 mt-1">Vykonať Import</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- View: New Tournament Setup -->
+            <section id="view-new" class="view hidden">
+                <header class="view-header">
+                    <h1>Nová Registrácia na Turnaj</h1>
+                </header>
+                <div class="setup-grid">
+                    <div class="card glass">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <h3>Výber hráčov</h3>
+                            <div style="background:rgba(255, 107, 0, 0.2); padding: 5px 12px; border-radius: 20px; border: 1px solid var(--orange-primary);">
+                                <span style="font-size: 0.9em; text-transform:uppercase;">Zvolení:</span> 
+                                <strong id="selected-count" style="color:var(--orange-primary); font-size:1.5em; margin-left:5px;">0</strong>
+                                <span style="font-size:1em; color:#bbb;">/ 16</span>
+                            </div>
+                        </div>
+                        <p class="subtitle" style="margin-top:0.5rem; margin-bottom:1rem; font-size: 0.9em; color:#bbb;">Vyhľadajte a zvoľte hráča pre účasť (Zoznam bude abecedný, ale systém ich nasadí podľa pravidiel rebríčka).</p>
+                        
+                        <div style="position: relative; margin-bottom: 1.5rem;">
+                            <input type="text" id="player-search" placeholder="Začnite písať meno alebo priezvisko..." style="width:100%; padding: 0.8rem; border-radius:6px; background:rgba(0,0,0,0.3); border:1px solid var(--glass-border); color:white;">
+                            <div id="search-results" class="search-dropdown hidden">
+                                <!-- Search results go here -->
+                            </div>
+                        </div>
+
+                        <h4 style="margin-bottom:0.5rem; color:var(--orange-primary);">Zaregistrovaní hráči</h4>
+                        <div class="player-selection-list" id="new-t-player-list">
+                            <!-- Zoznam len vybratých hráčov s krížikom -->
+                        </div>
+                    </div>
+                    <div class="card glass">
+                        <h3>Nastavenie Turnaja</h3>
+                        <form id="form-new-tournament">
+                            <div class="form-group">
+                                <label>Názov Turnaja</label>
+                                <input type="text" id="t-name" required placeholder="Napr. Turnaj Jeseň 2026">
+                            </div>
+                            <div class="form-group">
+                                <label>Systém hry</label>
+                                <select id="t-format" required>
+                                    <option value="3">Na 2 víťazné sety (z 3)</option>
+                                    <option value="5" selected>Na 3 víťazné sety (z 5)</option>
+                                    <option value="7">Na 4 víťazné sety (zo 7)</option>
+                                </select>
+                            </div>
+                            <div class="alert alert-info">
+                                <i class="fa-solid fa-circle-info"></i> Bude vygenerovaný turnaj systémom každý s každým podľa Bergerových tabuliek.
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100" id="btn-start-tournament" disabled>
+                                Vytvoriť a Rozlosovať Turnaj <i class="fa-solid fa-play"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- View: Active Tournament-->
+            <section id="view-active" class="view hidden">
+                <div id="active-no-tournament-msg" class="card glass text-center mt-1 hidden">
+                    <h2>Žiadny prebiehajúci turnaj</h2>
+                    <p class="mt-1">Vytvorte si nový turnaj cez sekciu Nový Turnaj.</p>
+                    <button class="btn btn-primary mt-1" onclick="switchView('nav-new')">Prejsť na tvorbu</button>
+                </div>
+                
+                <div id="active-tournament-content">
+                    <header class="view-header">
+                        <h1 id="active-title">Prebiehajúci Turnaj</h1>
+                        <div class="active-actions" style="display:flex; gap:10px;">
+                            <button id="btn-delete-tournament" class="btn btn-secondary" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);" title="Nenávratne zmazať bez archivovania, ak ste spravili chybu v rozlosovaní"><i class="fa-solid fa-trash"></i> Zrušiť turnaj</button>
+                            <button id="btn-end-tournament" class="btn btn-danger">Ukončiť a Archivovať</button>
+                        </div>
+                    </header>
+
+                <div class="tabs">
+                    <button class="tab-btn active" data-tab="players">Zoznam Hráčov</button>
+                    <button class="tab-btn" data-tab="matches">Zápasy</button>
+                    <button class="tab-btn" data-tab="standings">Priebežná Tabuľka</button>
+                    <button class="tab-btn" data-tab="crosstable">Krížová Tabuľka</button>
+                </div>
+
+                <div class="tab-content glass" id="tab-players">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:10px;">
+                        <h3 style="margin:0;">Zoznam prihlásených hráčov</h3>
+                        <div>
+                            <label style="margin-right:0.5rem; font-size:0.9rem;">Zoradiť podľa:</label>
+                            <select id="active-players-sort" onchange="renderActivePlayersList()" style="padding:0.4rem; border-radius:4px; border:1px solid var(--orange-primary); background:rgba(0,0,0,0.6); color:white;">
+                                <option value="lastname">Priezviska (A-Z)</option>
+                                <option value="rank">Sila (Rebríček)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:50px;">#</th>
+                                <th>Prezentovaní hráči</th>
+                                <th>Klub</th>
+                                <th>Sila (rank)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="active-players-list">
+                            <!-- Players list here -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="tab-content glass hidden" id="tab-matches">
+                    <div class="rounds-filter">
+                        <label>Filtrovať kolo:</label>
+                        <select id="round-select">
+                            <option value="all">Všetky kolá</option>
+                        </select>
+                    </div>
+                    <div id="matches-list" class="matches-container">
+                        <!-- Matches injected here -->
+                    </div>
+                    
+                </div>
+
+                <div class="tab-content glass hidden" id="tab-standings">
+                    <div class="export-actions">
+                        <button id="btn-export-pdf" class="btn btn-secondary"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+                        <button id="btn-export-excel" class="btn btn-secondary"><i class="fa-solid fa-file-excel"></i> Excel</button>
+                    </div>
+                    <table class="data-table mt-1">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Hráč</th>
+                                <th>Zápasy</th>
+                                <th>Výhry</th>
+                                <th>Prehry</th>
+                                <th>Sety</th>
+                                <th>Záp. body</th>
+                            </tr>
+                        </thead>
+                        <tbody id="standings-body">
+                            <!-- Standings injected here -->
+                        </tbody>
+                    </table>
+                     <div class="alert alert-info mt-1" style="font-size: 0.9em;">
+                        <strong>Pravidlá poradia pri zhode bodov:</strong> Rozhoduje minitabuľka zo vzájomných zápasov previnilcov (body, potom pomer setov).
+                    </div>
+                </div>
+                
+                <div class="tab-content glass hidden" id="tab-crosstable">
+                    <div style="display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; margin-bottom: 1rem; gap:10px;">
+                        <h3 style="margin:0;">Krížová tabuľka vzájomných zápasov</h3>
+                        <div style="display:flex; gap:10px;">
+                            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('crosstable-wrapper').scrollBy({left: -250, behavior: 'smooth'})"><i class="fa-solid fa-arrow-left"></i> Posunúť Vľavo</button>
+                            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('crosstable-wrapper').scrollBy({left: 250, behavior: 'smooth'})">Vpravo <i class="fa-solid fa-arrow-right"></i></button>
+                        </div>
+                    </div>
+                    <div id="crosstable-wrapper" style="overflow-x: auto; max-width: 100%; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);">
+                        <table class="data-table" id="crosstable-element" style="min-width: max-content;">
+                            <!-- Injected via JS -->
+                        </table>
+                    </div>
+                </div>
+                
+                <!-- Floating Quick Nav for Matches (Moved outside of glass container to fix fixed position bug) -->
+                <div id="global-matches-nav" class="hidden" style="position: fixed; bottom: 30px; right: 30px; display: flex; gap: 10px; z-index: 9999; padding: 8px; background: rgba(40, 40, 40, 0.8); border: 2px solid rgba(255,255,255,0.1); border-radius: 25px; backdrop-filter: blur(8px); transition: opacity 0.3s; opacity: 1;">
+                    <button onclick="scrollToNextMatch()" class="btn btn-primary" style="border-radius: 20px; padding: 0.5rem 1.2rem; font-weight:bold; box-shadow: 0 0 10px rgba(255,107,0,0.5);" title="Skočiť na najbližší neodohratý zápas">
+                        <i class="fa-solid fa-play"></i> Ďalší zápas
+                    </button>
+                    <button onclick="window.scrollTo({top: 0, behavior: 'smooth'})" class="btn btn-secondary" style="border-radius: 50%; width: 45px; height: 45px; padding: 0;" title="Naspäť hore ku záložkám">
+                        <i class="fa-solid fa-arrow-up"></i>
+                    </button>
+                </div>
+                
+                    </div>
+                </div> <!-- / active-tournament-content -->
+            </section>
+
+            <!-- View: Archive -->
+            <section id="view-archive" class="view hidden">
+                <header class="view-header">
+                    <h1>Archív Turnajov</h1>
+                </header>
+                <div class="card glass">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Názov Turnaja</th>
+                                <th>Dátum ukončenia</th>
+                                <th>Počet Hráčov</th>
+                                <th>Víťaz</th>
+                                <th>Akcie</th>
+                            </tr>
+                        </thead>
+                        <tbody id="archive-list">
+                            <!-- Archive rows -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Scripts -->
+    <script src="./js/db.js"></script>
+    <script src="./js/bergerLogic.js"></script>
+    <script src="./js/app.js"></script>
+</body>
+</html>
