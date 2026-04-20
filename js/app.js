@@ -837,7 +837,8 @@ async function loadArchive() {
             <td>${t.players.length}</td>
             <td><span class="badge badge-gold">${t.winnerName || '-'}</span></td>
             <td>
-                <button class="btn btn-secondary btn-sm" onclick="exportExcelForArchive(${t.id})"><i class="fa-solid fa-file-excel"></i></button>
+                <button class="btn btn-secondary btn-sm" onclick="exportExcelForArchive(${t.id})" title="Export do Excelu"><i class="fa-solid fa-file-excel"></i></button>
+                <button class="btn btn-secondary btn-sm" onclick="exportTournamentToFile(${t.id})" title="Export do súboru"><i class="fa-solid fa-file-export"></i></button>
             </td>
         `;
         list.appendChild(tr);
@@ -1092,5 +1093,139 @@ document.getElementById('btn-confirm-import').addEventListener('click', async ()
     loadPlayersDB();
 });
 
+window.exportActiveTournament = async () => {
+    if (!activeTournament) return;
+    exportTournamentToFile(activeTournament.id);
+};
+
+window.exportTournamentToFile = async (id) => {
+    try {
+        const tournament = await db.tournaments.get(id);
+        if (!tournament) return;
+        
+        // Vymastenie interneho ID z db aby sme ho neukladali
+        const exportData = { ...tournament };
+        delete exportData.id;
+        
+        const dataStr = JSON.stringify(exportData, null, 2);
+        const blob = new Blob([dataStr], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        
+        const a = document.createElement("a");
+        a.href = url;
+        let safeName = (tournament.name || "turnaj").replace(/[^a-zA-Z0-9_-]/g, "_");
+        a.download = `${safeName}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    } catch (err) {
+        alert("Chyba pri exporte turnaja: " + err.message);
+    }
+};
+
+window.importTournamentFromFile = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        try {
+            const data = JSON.parse(e.target.result);
+            
+            // Validacia
+            if (!data.name || !data.players || !data.matches) {
+                alert("Neplatný súbor s turnajom.");
+                return;
+            }
+            
+            const act = await TournamentDB.getActive();
+
+            if (data.status === 'archived') {
+                if (!act) {
+                    if (confirm("Upozornenie: Importovaný turnaj bol už predtým archivovaný (uzavretý).\nChcete ho teraz otvoriť ako Prebiehajúci turnaj, aby ste si ho mohli prezrieť alebo upraviť? (Ak dáte Zrušiť, načíta sa len priamo do Archívu).")) {
+                        data.status = 'active';
+                    }
+                } else {
+                    alert("Turnaj pochádza z archívu a bol pridaný priamo do Vášho archívu (máte práve rozohraný iný aktívny turnaj).");
+                }
+            } else if (data.status === 'active') {
+                if (act) {
+                    alert("Importovaný turnaj je označený ako aktívny, ale vy už máte rozohraný iný aktívny turnaj. Ukončite prosím prítomný prebiehajúci turnaj pred importovaním ďalšieho.");
+                    return;
+                }
+            } else if (!data.status) {
+                // Pre istotu ak by status chýbal
+                if (!act) {
+                    data.status = 'active';
+                } else {
+                    data.status = 'archived';
+                }
+            }
+            
+            // Uloženie
+            await TournamentDB.add(data);
+            alert("Turnaj úspešne importovaný.");
+            
+            // Refresh
+            if (data.status === 'active') {
+                switchView('nav-active');
+            } else {
+                switchView('nav-archive');
+            }
+        } catch (err) {
+            alert("Chyba pri importe turnaja: Súbor nie je platný JSON (" + err.message + ")");
+        }
+    };
+    reader.readAsText(file);
+    event.target.value = ''; // Reset, aby sme mohli vybrať aj ten istý súbor znova
+};
+
+// Archive View
+window.loadArchive = async function() {
+    const list = document.getElementById('archive-list');
+    if(!list) return;
+    list.innerHTML = '';
+    
+    let archives = await TournamentDB.getArchived();
+    
+    if (archives.length === 0) {
+        list.innerHTML = '<tr><td colspan="5" class="text-center text-muted" style="padding: 2rem;">V archíve zatiaľ nie sú žiadne turnaje.</td></tr>';
+        return;
+    }
+    
+    archives.forEach(t => {
+        let standings = [];
+        if (t.players && t.matches) {
+            standings = calculateStandings(t.players, t.matches);
+        }
+        let winnerStr = standings.length > 0 ? standings[0].name : '-';
+        let pcnt = t.players ? t.players.length : '-';
+        let dDate = t.date ? new Date(t.date).toLocaleDateString() : '-';
+        
+        let tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><strong>${t.name}</strong></td>
+            <td>${dDate}</td>
+            <td>${pcnt}</td>
+            <td><span class="badge badge-gold"><i class="fa-solid fa-trophy"></i> ${winnerStr}</span></td>
+            <td>
+                <button class="btn btn-secondary btn-sm" onclick="exportTournamentToFile('${t.id}')" title="Export dát .json"><i class="fa-solid fa-download"></i></button>
+                <button class="btn btn-danger btn-sm" onclick="deleteArchiveTournament('${t.id}')" title="Trvalo zmazať vzácny archív"><i class="fa-solid fa-trash"></i></button>
+            </td>
+        `;
+        list.appendChild(tr);
+    });
+};
+
+window.deleteArchiveTournament = async function(id) {
+    if (confirm('Upozornenie: Tento archívny turnaj sa natrvalo vymaže bez akejkoľvek možnosti neskoršieho obnovenia. Pokračovať v mazaní?')) {
+        await TournamentDB.delete(id);
+        alert('Archívny turnaj bol úspešne vymazaný.');
+        loadArchive();
+    }
+};
+
 // Initialization
 switchView('nav-active');
+

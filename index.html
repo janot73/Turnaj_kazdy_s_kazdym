@@ -169,6 +169,10 @@
             <section id="view-new" class="view hidden">
                 <header class="view-header">
                     <h1>Nová Registrácia na Turnaj</h1>
+                    <div>
+                        <input type="file" id="import-tournament-file" accept=".json" class="hidden" onchange="importTournamentFromFile(event)">
+                        <button class="btn btn-secondary" onclick="document.getElementById('import-tournament-file').click()"><i class="fa-solid fa-file-import"></i> Importovať zo súboru</button>
+                    </div>
                 </header>
                 <div class="setup-grid">
                     <div class="card glass">
@@ -232,6 +236,7 @@
                     <header class="view-header">
                         <h1 id="active-title">Prebiehajúci Turnaj</h1>
                         <div class="active-actions" style="display:flex; gap:10px;">
+                            <button class="btn btn-secondary" onclick="exportActiveTournament()" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);" title="Exportovať aktuálny prebiehajúci turnaj"><i class="fa-solid fa-file-export"></i> Zálohovať</button>
                             <button id="btn-delete-tournament" class="btn btn-secondary" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);" title="Nenávratne zmazať bez archivovania, ak ste spravili chybu v rozlosovaní"><i class="fa-solid fa-trash"></i> Zrušiť turnaj</button>
                             <button id="btn-end-tournament" class="btn btn-danger">Ukončiť a Archivovať</button>
                         </div>
