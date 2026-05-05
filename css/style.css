@@ -123,6 +123,7 @@ body {
     margin-bottom: 2rem;
     border-bottom: 1px solid var(--glass-border);
     padding-bottom: 1rem;
+    position: relative;
 }
 
 .view-header h1 {
